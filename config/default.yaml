@@ -1,0 +1,15 @@
+min_bible_leaders_per_group: 4
+optimization_rounds: 3000
+
+weights:
+  attendance: 1.5
+  gender: 1.0
+  married: 1.0
+  christian: 1.2
+  leader_quality: 1.3
+  spouse_bonus: 2.0
+
+tolerance:
+  gender: 0.2
+  married: 0.15
+  christian: 0.2
