@@ -6,8 +6,11 @@ weights:
   gender: 1.0
   married: 1.0
   christian: 1.2
+  bible_leaders: 1.5
   leader_quality: 1.3
   spouse_bonus: 2.0
+  together: 5.0
+  apart: 5.0
 
 tolerance:
   gender: 0.2
