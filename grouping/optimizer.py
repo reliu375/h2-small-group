@@ -1,54 +1,56 @@
 import random
+from grouping.initializer import partner_map
 from grouping.scorer import group_score
+
+BLOCK_MOVE_RATE = 0.3  # 多少比例的轮次连同心愿伙伴一起换
 
 
 def optimize(groups, global_stats, cfg):
+    partners = partner_map([m for g in groups for m in g])
+
+    def free(group):
+        return [m for m in group if m.fixed_group is None]
+
+    def has_core(group):
+        return any(m.is_core for m in group)
+
     for _ in range(cfg["optimization_rounds"]):
         g1, g2 = random.sample(range(len(groups)), 2)
-        if not groups[g1] or not groups[g2]:
+        free1, free2 = free(groups[g1]), free(groups[g2])
+        if not free1 or not free2:
             continue
 
-        m1 = random.choice(groups[g1])
-        m2 = random.choice(groups[g2])
-
-        # --- 核心同工硬约束 ---
-        def violates_core_constraint(group, removed, added):
-            # 如果移除的是核心同工，且组里没有别的核心同工
-            if removed.is_core and not any(
-                m.is_core for m in group if m != removed
-            ):
-                # 如果交换过去的新成员不是核心同工，就违背硬约束
-                return not added.is_core
-            return False
-
-        if violates_core_constraint(groups[g1], m1, m2):
+        # 选出要换走的人；整块移动时，同组且可移动的心愿伙伴一起走
+        m1 = random.choice(free1)
+        out1 = [m1]
+        if random.random() < BLOCK_MOVE_RATE:
+            out1 += [m for m in free1 if m is not m1 and m.name in partners[m1.name]]
+        if len(out1) > len(free2):
             continue
-        if violates_core_constraint(groups[g2], m2, m1):
-            continue
-        # ------------------------
+        out2 = random.sample(free2, len(out1))
 
-        # 计算分数
+        old1, old2 = groups[g1], groups[g2]
         before = (
-            group_score(groups[g1], global_stats, cfg) +
-            group_score(groups[g2], global_stats, cfg)
+            group_score(old1, global_stats, cfg) +
+            group_score(old2, global_stats, cfg)
         )
 
         # 执行 swap
-        groups[g1].remove(m1)
-        groups[g2].remove(m2)
-        groups[g1].append(m2)
-        groups[g2].append(m1)
+        new1 = [m for m in old1 if not any(m is x for x in out1)] + out2
+        new2 = [m for m in old2 if not any(m is x for x in out2)] + out1
+        groups[g1], groups[g2] = new1, new2
 
         after = (
-            group_score(groups[g1], global_stats, cfg) +
-            group_score(groups[g2], global_stats, cfg)
+            group_score(new1, global_stats, cfg) +
+            group_score(new2, global_stats, cfg)
         )
 
-        # 如果分数下降，回滚
-        if after < before:
-            groups[g1].remove(m2)
-            groups[g2].remove(m1)
-            groups[g1].append(m1)
-            groups[g2].append(m2)
+        # 硬约束：原来有核心同工的组不能被换空；分数下降也回滚
+        lost_core = (
+            (has_core(old1) and not has_core(new1)) or
+            (has_core(old2) and not has_core(new2))
+        )
+        if lost_core or after < before:
+            groups[g1], groups[g2] = old1, old2
 
     return groups
