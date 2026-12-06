@@ -1,15 +1,4 @@
-import logging
-
-
-def partner_map(members, attr="together_with"):
-    """name -> 希望同组（或 attr="apart_from"：希望不同组）的人，双向：任何一方填写即可"""
-    partners = {m.name: set() for m in members}
-    for m in members:
-        for other in getattr(m, attr):
-            if other in partners:
-                partners[m.name].add(other)
-                partners[other].add(m.name)
-    return partners
+from grouping.relations import APART, partner_map
 
 
 def target_sizes(members, num_groups, closed=()):
@@ -28,10 +17,11 @@ def target_sizes(members, num_groups, closed=()):
 
 
 def initial_assignment(members, num_groups, closed=()):
+    """固定的人先就位；其余按 核心同工 → 查经同工 → 普通成员 依次放进还有空位的组"""
     groups = [[] for _ in range(num_groups)]
     targets = target_sizes(members, num_groups, closed)
     partners = partner_map(members)
-    apart = partner_map(members, "apart_from")
+    apart = partner_map(members, APART)
 
     # ⓪ 已固定的人先放进各自的组
     for m in members:
@@ -42,12 +32,6 @@ def initial_assignment(members, num_groups, closed=()):
     core_leaders = [m for m in free if m.is_core]
     other_leaders = [m for m in free if m.is_bible_leader and not m.is_core]
     others = [m for m in free if not m.is_core and not m.is_bible_leader]
-
-    if sum(m.is_core for m in members) < num_groups:
-        # 核心同工不足 → 警告
-        logging.warning(
-            f"⚠️ 核心同工只有 {sum(m.is_core for m in members)} 位，少于小组数 {num_groups}。无法每组都有核心同工。"
-        )
 
     def place(m, tier_count):
         def key(i):

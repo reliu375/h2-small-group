@@ -56,15 +56,30 @@ def _get(url, **kwargs):
 
 
 def _read(resp):
-    if resp.status_code in (401, 403, 404):
-        raise CloudError(NOT_SHARED)
-    if resp.status_code != 200:
-        raise CloudError(f"下载失败（HTTP {resp.status_code}）")
-    data = b""
-    for chunk in resp.iter_content(64 * 1024):
-        data += chunk
-        if len(data) > MAX_BYTES:
-            raise CloudError("文件太大（超过 20 MB），不像是成员名单")
+    """读完响应内容（最多 MAX_BYTES），读完或出错都会关闭连接"""
+    with resp:
+        if resp.status_code in (401, 403, 404):
+            raise CloudError(NOT_SHARED)
+        if resp.status_code != 200:
+            raise CloudError(f"下载失败（HTTP {resp.status_code}）")
+        data = bytearray()
+        try:
+            for chunk in resp.iter_content(64 * 1024):
+                data += chunk
+                if len(data) > MAX_BYTES:
+                    raise CloudError("文件太大（超过 20 MB），不像是成员名单")
+        except requests.RequestException as e:
+            raise CloudError(f"下载中断：{e}")
+        return bytes(data)
+
+
+def _parse_json(resp, what):
+    try:
+        data = resp.json()
+    except ValueError:  # requests 的 JSONDecodeError 也是 ValueError
+        data = None
+    if not isinstance(data, dict):
+        raise CloudError(f"{what} 返回的内容看不懂，可以先下载文件再上传")
     return data
 
 
@@ -92,12 +107,16 @@ def _google(link):
 
     if "/spreadsheets/" in parsed.path:
         # 链接里带 gid 就读那一张工作表，否则读第一张
-        gid = (re.search(r"gid=(\d+)", parsed.fragment + "&" + parsed.query) or [None, None])[1]
-        export = f"https://docs.google.com/spreadsheets/d/{file_id}/export?format="
-        url = export + (f"csv&gid={gid}" if gid else "xlsx")
-        resp = _get(url)
+        export = f"https://docs.google.com/spreadsheets/d/{file_id}/export"
+        gid = re.search(r"gid=(\d+)", parsed.fragment + "&" + parsed.query)
+        if gid:
+            params = {"format": "csv", "gid": gid.group(1)}
+        else:
+            params = {"format": "xlsx"}
+        resp = _get(export, params=params)
         if resp.status_code == 200 and "text/html" not in resp.headers.get("Content-Type", ""):
             return _read(resp)
+        resp.close()
         # 上传到 Drive 的 .xlsx 在表格里打开时（Office 兼容模式）不能 export，改为直接下载原文件
 
     resp = _get("https://drive.google.com/uc", params={"export": "download", "id": file_id})
@@ -148,15 +167,16 @@ def _badger_token():
         )
     except requests.RequestException as e:
         raise CloudError(f"连不上 OneDrive：{e}")
-    token = resp.json().get("token") if resp.status_code == 200 else None
+    token = _parse_json(resp, "OneDrive").get("token") if resp.status_code == 200 else None
     if not token:
         raise CloudError(f"OneDrive 拒绝了匿名访问（HTTP {resp.status_code}），可以先下载文件再上传")
     return token
 
 
 def _json(resp):
-    if resp.status_code in (400, 401, 403, 404):
-        raise CloudError(NOT_SHARED)
-    if resp.status_code != 200:
-        raise CloudError(f"OneDrive 返回 HTTP {resp.status_code}，可以先下载文件再上传")
-    return resp.json()
+    with resp:
+        if resp.status_code in (400, 401, 403, 404):
+            raise CloudError(NOT_SHARED)
+        if resp.status_code != 200:
+            raise CloudError(f"OneDrive 返回 HTTP {resp.status_code}，可以先下载文件再上传")
+        return _parse_json(resp, "OneDrive")

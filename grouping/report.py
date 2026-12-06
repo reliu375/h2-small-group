@@ -1,7 +1,7 @@
 import pandas as pd
 
-from grouping.initializer import partner_map
-from grouping.scorer import apart_pairs, leader_points, together_pairs
+from grouping.relations import APART, apart_pairs, partner_map, together_pairs
+from grouping.scorer import leader_points
 
 RATIO_COLUMNS = {"男%": "gender", "已婚%": "married", "基督徒%": "christian"}
 HIGHLIGHT = "background-color: rgba(255, 75, 75, 0.25)"  # 网页：半透明，深浅色主题都可读
@@ -28,7 +28,7 @@ def overview_table(groups, global_stats, closed=()):
             "核心同工": sum(m.is_core for m in g),
             "同工质量": sum(leader_points(m) for m in g),
             "固定人数": sum(m.fixed_group is not None for m in g),
-            "同组心愿": len(together_pairs(g)),
+            "同组心愿": str(len(together_pairs(g))),  # 和合计行的 "3 / 5" 同为文字，避免混合类型
             "不同组冲突": len(apart_pairs(g)),
             "已完成": "✓" if i + 1 in closed else "",
         })
@@ -105,7 +105,7 @@ def member_table(group, groups):
     """一组成员明细；同组心愿里不在本组的人会标出在第几组，希望不同组却同组的人标 ⚠️"""
     everyone = [m for g in groups for m in g]
     partners = partner_map(everyone)
-    apart = partner_map(everyone, "apart_from")
+    apart = partner_map(everyone, APART)
     group_of = {m.name: i + 1 for i, g in enumerate(groups) for m in g}
     here = {m.name for m in group}
 
