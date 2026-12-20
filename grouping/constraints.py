@@ -1,7 +1,7 @@
 """分组前检查输入（validate_input），分组后检查结果（check_result）"""
 from collections import Counter
 
-from grouping.initializer import target_sizes
+from grouping.initializer import size_bounds
 from grouping.relations import apart_pairs, together_clusters, together_pairs
 
 
@@ -16,12 +16,13 @@ def validate_input(members, num_groups, cfg, closed=()):
     if errors:
         return errors, warnings
 
-    targets = target_sizes(members, num_groups, closed)
+    bounds = size_bounds(members, num_groups, closed, cfg["max_size_diff"])
     pinned = [[m for m in members if m.fixed_group == i + 1] for i in range(num_groups)]
-    no_room = {i + 1 for i in range(num_groups) if targets[i] == len(pinned[i])}
+    # 固定的人已经达到人数上限的组（包括已完成的组）：系统不会再往里加人
+    no_room = {i + 1 for i, (_, hi) in enumerate(bounds) if len(pinned[i]) >= hi}
 
     warnings += _unknown_name_warnings(members)
-    warnings += _together_warnings(members, no_room, max(targets))
+    warnings += _together_warnings(members, no_room, max(hi for _, hi in bounds))
     warnings += _leader_warnings(members, pinned, no_room, cfg)
     return errors, warnings
 

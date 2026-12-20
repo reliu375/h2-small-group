@@ -16,6 +16,19 @@ def target_sizes(members, num_groups, closed=()):
     return sizes
 
 
+def size_bounds(members, num_groups, closed=(), slack=0):
+    """每组人数的 (下限, 上限)：开放的组可以比均分人数多 / 少 slack 人；已完成的组人数不变"""
+    targets = target_sizes(members, num_groups, closed)
+    pinned = [0] * num_groups
+    for m in members:
+        if m.fixed_group is not None:
+            pinned[m.fixed_group - 1] += 1
+    return [
+        (t, t) if i + 1 in closed else (max(pinned[i], t - slack, 1), t + slack)
+        for i, t in enumerate(targets)
+    ]
+
+
 def initial_assignment(members, num_groups, closed=()):
     """固定的人先就位；其余按 核心同工 → 查经同工 → 普通成员 依次放进还有空位的组"""
     groups = [[] for _ in range(num_groups)]

@@ -1,8 +1,16 @@
 min_bible_leaders_per_group: 4
 optimization_rounds: 3000
 
+# 比例（男/已婚/基督徒）、同工人数和同工质量是否按预计出席加权：
+# true = 看一次聚会里大概的情况；false = 看名单上的人头
+balance_by_attendance: true
+
+# 每组人数最多可以比均分多 / 少几人（0 = 人数完全平均）
+max_size_diff: 1
+
 weights:
   attendance: 1.5
+  size: 0.3
   gender: 1.0
   married: 1.0
   christian: 1.2

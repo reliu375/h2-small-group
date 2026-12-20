@@ -59,3 +59,18 @@ def test_check_result_reports_unmet_preferences(cfg):
     warnings = check_result([[a, c], [b]], cfg)
     assert any("A（第 1 组）和 B（第 2 组）希望同组" in w for w in warnings)
     assert any("A 和 C 希望不同组" in w for w in warnings)
+
+
+def test_group_counts_as_full_only_at_its_upper_limit(cfg):
+    members = make_roster(size=12, cores=3, leaders=12)
+    for m in members[:4]:
+        m.fixed_group = 1  # 均分是每组 4 人
+    members[4].together_with = ["P00"]
+
+    cfg["max_size_diff"] = 0
+    _, warnings = validate_input(members, 3, cfg)
+    assert any("第 1 组已满/已完成" in w for w in warnings)
+
+    cfg["max_size_diff"] = 1  # 第 1 组还可以多 1 人
+    _, warnings = validate_input(members, 3, cfg)
+    assert not any("第 1 组已满/已完成" in w for w in warnings)

@@ -1,18 +1,9 @@
+from grouping.metrics import RATIO_TESTS, leader_quality, leaders_present, share
 from grouping.relations import apart_pairs, together_pairs
 
 EMPTY_GROUP_SCORE = -1e9
 OVER_TOLERANCE_SLOPE = 10     # 比例超出容忍度后，每多偏离一点的罚分是原来的几倍
 LEADER_SHORTFALL_FACTOR = 10  # 查经同工少于最低人数时，每少一位的罚分是 bible_leaders 权重的几倍
-
-
-def leader_points(m):
-    """查经同工的带领能力：核心 2 分 / 其他 1 分，资深再 +1；非查经同工 0 分"""
-    if not m.is_bible_leader:
-        return 0
-    return (
-        (2 if m.is_core else 1) +
-        (1 if m.experience == "senior" else 0)
-    )
 
 
 def _ratio_penalty(diff, tolerance, weight):
@@ -22,39 +13,43 @@ def _ratio_penalty(diff, tolerance, weight):
     return diff * weight
 
 
-def group_score(group, global_stats, cfg):
-    """一组的得分，越高越好。各项都是和全体平均（目标）比较"""
+def group_score(group, global_stats, cfg, target_size=None):
+    """一组的得分，越高越好。各项都是和全体平均（目标）比较。
+
+    比例、同工人数和同工质量按 global_stats["by_attendance"] 的口径计算（见 grouping/metrics.py）。
+    target_size：这一组均分时的人数；给了就按偏离的人数扣分。
+    """
     if not group:
         return EMPTY_GROUP_SCORE
 
     weights = cfg["weights"]
+    by_attendance = global_stats["by_attendance"]
     score = 0.0
 
     expected = sum(m.attendance for m in group)
     score -= weights["attendance"] * abs(expected - global_stats["expected_per_group"])
 
-    ratios = {
-        "gender": sum(m.gender == "M" for m in group) / len(group),
-        "married": sum(m.married for m in group) / len(group),
-        "christian": sum(m.christian for m in group) / len(group),
-    }
-    for attr, ratio in ratios.items():
+    if target_size is not None:
+        score -= weights["size"] * abs(len(group) - target_size)
+
+    for attr in RATIO_TESTS:
         score -= _ratio_penalty(
-            abs(ratio - global_stats[attr]), cfg["tolerance"][attr], weights[attr]
+            abs(share(group, attr, by_attendance) - global_stats[attr]),
+            cfg["tolerance"][attr],
+            weights[attr],
         )
 
-    # 查经同工人数：接近平均值，低于最低人数时重罚
-    bible_leaders = sum(m.is_bible_leader for m in group)
-    score -= weights["bible_leaders"] * abs(
-        bible_leaders - global_stats["bible_leaders_per_group"]
-    )
-    shortfall = max(0, cfg["min_bible_leaders_per_group"] - bible_leaders)
+    # 查经同工：人数（或预计到场人数）接近平均值；名单上的人数低于最低人数时重罚
+    leader_target = global_stats[
+        "leaders_present_per_group" if by_attendance else "bible_leaders_per_group"
+    ]
+    score -= weights["bible_leaders"] * abs(leaders_present(group, by_attendance) - leader_target)
+    shortfall = max(0, cfg["min_bible_leaders_per_group"] - leaders_present(group, False))
     score -= weights["bible_leaders"] * LEADER_SHORTFALL_FACTOR * shortfall
 
     # 同工质量：各组均衡（总和固定，所以比较的是与平均值的差距）
-    leader_quality = sum(leader_points(m) for m in group)
     score -= weights["leader_quality"] * abs(
-        leader_quality - global_stats["leader_quality_per_group"]
+        leader_quality(group, by_attendance) - global_stats["leader_quality_per_group"]
     )
 
     names_in_group = {m.name for m in group}
