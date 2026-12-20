@@ -22,6 +22,7 @@ MAX_GROUPS = 12
 GROUP_OPTIONS = list(range(1, MAX_GROUPS + 1))
 WEIGHT_LABELS = {
     "attendance": "预计出席人数均衡",
+    "size": "名单人数均衡",
     "gender": "男女比例均衡",
     "married": "已婚比例均衡",
     "christian": "基督徒比例均衡",
@@ -96,6 +97,15 @@ def settings_panel():
     cfg["min_bible_leaders_per_group"] = st.number_input(
         "每组最少查经同工", min_value=1, value=cfg["min_bible_leaders_per_group"]
     )
+    cfg["max_size_diff"] = st.number_input(
+        "每组人数可偏离平均（± 人）", min_value=0, max_value=5, value=cfg["max_size_diff"],
+        help="0 = 每组人数完全平均；1 = 平均 14 人时可以是 13–15 人，由系统按预计出席等因素决定",
+    )
+    cfg["balance_by_attendance"] = st.toggle(
+        "比例按预计出席计算", value=cfg["balance_by_attendance"],
+        help="开：男女 / 已婚 / 基督徒比例和同工人数按一次聚会里预计到场的人来算（常来的人分量重）；"
+             "关：按名单上的人头算",
+    )
     seed = st.number_input(
         "随机种子", min_value=0, value=1, step=1,
         help="设置和种子都不变，生成的结果就不变；换一个数字可以得到另一种分法",
@@ -165,9 +175,9 @@ def edit_pins(members, source_id, num_groups):
 # ---------- 分组与结果 ----------
 
 def run_grouping(members, num_groups, cfg, closed, seed):
-    global_stats = compute_global_stats(members, num_groups)
+    global_stats = compute_global_stats(members, num_groups, cfg["balance_by_attendance"])
     groups = initial_assignment(members, num_groups, closed)
-    groups = optimize(groups, global_stats, cfg, seed=seed)
+    groups = optimize(groups, global_stats, cfg, closed, seed=seed)
 
     excel = io.BytesIO()
     export_excel(groups, excel, global_stats, cfg, closed)
@@ -203,7 +213,9 @@ def render_results(result):
         hide_index=True,
         width="stretch",
     )
+    basis = "按预计出席加权（一次聚会里大概的比例）" if result["global_stats"]["by_attendance"] else "按名单人头"
     st.caption(
+        f"男% / 已婚% / 基督徒% 和同工质量{basis}。「查经同工」是名单上的人数，「到场同工」是预计每次到场的人数。"
         "标红：比例超出容忍度、查经同工少于最低人数、没有核心同工、或有希望不同组的人在同一组。"
         "最后一行是全体平均，即各组的目标值。"
     )

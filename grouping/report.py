@@ -1,7 +1,7 @@
 import pandas as pd
 
 from grouping.relations import APART, apart_pairs, partner_map, together_pairs
-from grouping.scorer import leader_points
+from grouping.metrics import leader_quality, leaders_present, share
 
 RATIO_COLUMNS = {"男%": "gender", "已婚%": "married", "基督徒%": "christian"}
 HIGHLIGHT = "background-color: rgba(255, 75, 75, 0.25)"  # 网页：半透明，深浅色主题都可读
@@ -9,40 +9,39 @@ HIGHLIGHT_EXCEL = "background-color: #FFC7CE"  # Excel 不支持 rgba
 AUTO = "自动"  # 固定分组表里表示「由系统安排」
 
 
-def _percent(group, test):
-    return round(100 * sum(test(m) for m in group) / len(group)) if group else 0
-
-
 def overview_table(groups, global_stats, closed=()):
-    """每组一行统计，最后一行是全体平均（即目标值）"""
+    """每组一行统计，最后一行是全体平均（即目标值）。
+
+    男% / 已婚% / 基督徒%、同工质量的口径与打分一致：global_stats["by_attendance"] 时按预计出席加权。
+    「查经同工」是名单上的人数（用来对照最低人数），「到场同工」是预计每次到场的人数。
+    """
+    by_attendance = global_stats["by_attendance"]
     rows = []
-    for i, g in enumerate(groups):
+    for i, g in enumerate(groups, start=1):
         rows.append({
-            "组": f"第 {i+1} 组",
+            "组": f"第 {i} 组",
             "人数": len(g),
             "预计出席": round(sum(m.attendance for m in g), 2),
-            "男%": _percent(g, lambda m: m.gender == "M"),
-            "已婚%": _percent(g, lambda m: m.married),
-            "基督徒%": _percent(g, lambda m: m.christian),
-            "查经同工": sum(m.is_bible_leader for m in g),
+            **{col: round(100 * share(g, attr, by_attendance)) for col, attr in RATIO_COLUMNS.items()},
+            "查经同工": int(leaders_present(g, by_attendance=False)),
+            "到场同工": round(leaders_present(g, by_attendance=True), 2),
             "核心同工": sum(m.is_core for m in g),
-            "同工质量": sum(leader_points(m) for m in g),
+            "同工质量": round(leader_quality(g, by_attendance), 1),
             "固定人数": sum(m.fixed_group is not None for m in g),
             "同组心愿": str(len(together_pairs(g))),  # 和合计行的 "3 / 5" 同为文字，避免混合类型
             "不同组冲突": len(apart_pairs(g)),
-            "已完成": "✓" if i + 1 in closed else "",
+            "已完成": "✓" if i in closed else "",
         })
 
     everyone = [m for g in groups for m in g]
     n = len(groups)
     rows.append({
         "组": "全体平均（目标）",
-        "人数": round(len(everyone) / n, 1),
+        "人数": round(global_stats["size_per_group"], 1),
         "预计出席": round(global_stats["expected_per_group"], 2),
-        "男%": round(100 * global_stats["gender"]),
-        "已婚%": round(100 * global_stats["married"]),
-        "基督徒%": round(100 * global_stats["christian"]),
+        **{col: round(100 * global_stats[attr]) for col, attr in RATIO_COLUMNS.items()},
         "查经同工": round(global_stats["bible_leaders_per_group"], 1),
+        "到场同工": round(global_stats["leaders_present_per_group"], 2),
         "核心同工": round(sum(m.is_core for m in everyone) / n, 1),
         "同工质量": round(global_stats["leader_quality_per_group"], 1),
         "固定人数": sum(m.fixed_group is not None for m in everyone),
